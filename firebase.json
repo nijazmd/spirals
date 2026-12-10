@@ -1,0 +1,49 @@
+{
+  "flutter": {
+    "platforms": {
+      "android": {
+        "default": {
+          "projectId": "spirals-hentamo",
+          "appId": "1:824198236747:android:fb0481eafb7ba316785bce",
+          "fileOutput": "android/app/google-services.json"
+        }
+      },
+      "ios": {
+        "default": {
+          "projectId": "spirals-hentamo",
+          "appId": "1:824198236747:ios:0ae4f85bcdda7183785bce",
+          "uploadDebugSymbols": false,
+          "fileOutput": "ios/Runner/GoogleService-Info.plist"
+        }
+      },
+      "dart": {
+        "lib/firebase_options.dart": {
+          "projectId": "spirals-hentamo",
+          "configurations": {
+            "android": "1:824198236747:android:fb0481eafb7ba316785bce",
+            "ios": "1:824198236747:ios:0ae4f85bcdda7183785bce",
+            "web": "1:824198236747:web:d5799f137603a5c0785bce"
+          }
+        }
+      }
+    }
+  },
+  "firestore": {
+    "rules": "firestore.rules",
+    "indexes": "firestore.indexes.json"
+  },
+  "hosting": {
+    "public": "build/web",
+    "ignore": [
+      "firebase.json",
+      "**/.*",
+      "**/node_modules/**"
+    ],
+    "rewrites": [
+      {
+        "source": "**",
+        "destination": "/index.html"
+      }
+    ]
+  }
+}
