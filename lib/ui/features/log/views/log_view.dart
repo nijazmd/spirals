@@ -280,7 +280,7 @@ class LogView extends StatelessWidget {
                   itemBuilder: (context, i) => _SessionCard(session: sessions[i]),
                 ),
               ),
-            const SliverToBoxAdapter(child: SizedBox(height: 110)),
+            const SliverToBoxAdapter(child: SizedBox(height: 128)),
           ],
         );
       },

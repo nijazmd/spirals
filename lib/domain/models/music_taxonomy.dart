@@ -38,41 +38,13 @@ enum InstrumentRole {
   }
 }
 
-/// Curated rock & metal genres for fast selection.
-abstract final class RockMetalGenres {
-  static const List<String> presets = [
-    'Prog Metal',
-    'Death Metal',
-    'Melodeath',
-    'Thrash Metal',
-    'Heavy Metal',
-    'Djent',
-    'Doom Metal',
-    'Power Metal',
-    'Prog Rock',
-    'Classic Rock',
-    'Hard Rock',
-    'Alt Rock',
-  ];
-}
-
-/// Common electric guitar tunings for rock & metal.
+/// Curated electric guitar tunings for rock & metal.
 abstract final class GuitarTunings {
   static const List<String> presets = [
     'E Std',
-    'Eb Std',
-    'D Std',
-    'C# Std',
-    'C Std',
     'Drop D',
     'Drop C#',
     'Drop C',
-    'Drop B',
-    'Drop A',
-    '7-Str B Std',
-    '7-Str Drop A',
-    'Open C',
-    'DADGAD',
   ];
 }
 

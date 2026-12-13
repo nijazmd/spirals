@@ -1,9 +1,13 @@
 import 'dart:math' as math;
 import 'dart:ui';
 
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../theme/spirals_theme.dart';
+
+const String appVersionLabel = 'version 0.0.2';
 
 String formatClock(int totalSeconds) {
   final safe = totalSeconds < 0 ? 0 : totalSeconds;
@@ -26,8 +30,9 @@ String formatCompactDuration(int totalSeconds) {
   return '${totalSeconds}s';
 }
 
-/// Smoked frosted-glass container with 0.5px hairline border and soft depth.
-class GlassCard extends StatelessWidget {
+/// Smoked dark-luxury surface card.
+/// Set [enableBlur] to true only on floating overlays/hero panels to keep list scrolling 60fps.
+class GlassCard extends StatefulWidget {
   const GlassCard({
     super.key,
     required this.child,
@@ -36,6 +41,7 @@ class GlassCard extends StatelessWidget {
     this.color,
     this.borderColor,
     this.onTap,
+    this.enableBlur = false,
     this.blurSigma = 16,
   });
 
@@ -45,61 +51,66 @@ class GlassCard extends StatelessWidget {
   final Color? color;
   final Color? borderColor;
   final VoidCallback? onTap;
+  final bool enableBlur;
   final double blurSigma;
 
   @override
+  State<GlassCard> createState() => _GlassCardState();
+}
+
+class _GlassCardState extends State<GlassCard> {
+  bool _pressed = false;
+
+  @override
   Widget build(BuildContext context) {
-    final shape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(radius),
-      side: BorderSide(
-        color: borderColor ?? SpiralsColors.hairline,
-        width: 0.5,
-      ),
-    );
+    final bg = widget.color ??
+        (widget.enableBlur
+            ? SpiralsColors.glassFill
+            : SpiralsColors.surfaceElevated.withValues(alpha: 0.92));
 
-    final inner = ClipRRect(
-      borderRadius: BorderRadius.circular(radius),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: blurSigma, sigmaY: blurSigma),
-        child: Container(
-          decoration: BoxDecoration(
-            color: color ?? SpiralsColors.glassFill,
-            borderRadius: BorderRadius.circular(radius),
-            border: Border.all(
-              color: borderColor ?? SpiralsColors.hairline,
-              width: 0.5,
-            ),
-          ),
-          padding: padding,
-          child: child,
-        ),
-      ),
-    );
-
-    return Container(
+    Widget surface = AnimatedContainer(
+      duration: const Duration(milliseconds: 110),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(radius),
+        color: _pressed ? SpiralsColors.surfaceInteractive : bg,
+        borderRadius: BorderRadius.circular(widget.radius),
+        border: Border.all(
+          color: widget.borderColor ?? SpiralsColors.hairline,
+          width: 0.6,
+        ),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.35),
-            blurRadius: 24,
-            offset: const Offset(0, 10),
+            color: Colors.black.withValues(alpha: 0.28),
+            blurRadius: 16,
+            offset: const Offset(0, 6),
           ),
         ],
       ),
-      child: onTap == null
-          ? inner
-          : Material(
-              color: Colors.transparent,
-              shape: shape,
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                onTap: onTap,
-                splashColor: SpiralsColors.accent.withValues(alpha: 0.08),
-                highlightColor: Colors.white.withValues(alpha: 0.03),
-                child: inner,
-              ),
-            ),
+      padding: widget.padding,
+      child: widget.child,
+    );
+
+    if (widget.enableBlur) {
+      surface = ClipRRect(
+        borderRadius: BorderRadius.circular(widget.radius),
+        child: BackdropFilter(
+          filter: ImageFilter.blur(
+            sigmaX: widget.blurSigma,
+            sigmaY: widget.blurSigma,
+          ),
+          child: surface,
+        ),
+      );
+    }
+
+    if (widget.onTap == null) return surface;
+
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTapDown: (_) => setState(() => _pressed = true),
+      onTapUp: (_) => setState(() => _pressed = false),
+      onTapCancel: () => setState(() => _pressed = false),
+      onTap: widget.onTap,
+      child: surface,
     );
   }
 }
@@ -165,10 +176,10 @@ class TintedChip extends StatelessWidget {
         : SpiralsColors.chipBorder(tint);
 
     final content = AnimatedContainer(
-      duration: const Duration(milliseconds: 160),
+      duration: const Duration(milliseconds: 140),
       padding: EdgeInsets.symmetric(
-        horizontal: compact ? 8 : 10,
-        vertical: compact ? 4 : 6,
+        horizontal: compact ? 9 : 11,
+        vertical: compact ? 5 : 7,
       ),
       decoration: BoxDecoration(
         color: fill,
@@ -200,6 +211,156 @@ class TintedChip extends StatelessWidget {
       onTap: onTap,
       behavior: HitTestBehavior.opaque,
       child: content,
+    );
+  }
+}
+
+/// Linear tempo progress bar: Starting BPM (left) -> Current BPM fill -> Original BPM (right),
+/// with small vertical tick marks for intermediate target milestones.
+class TempoLinearBar extends StatelessWidget {
+  const TempoLinearBar({
+    super.key,
+    required this.startBpm,
+    required this.currentBpm,
+    required this.originalBpm,
+    this.milestones = const [],
+    this.color = SpiralsColors.accent,
+    this.onTapCurrent,
+    this.showHeaderRow = true,
+  });
+
+  final int startBpm;
+  final int currentBpm;
+  final int originalBpm;
+  final List<int> milestones;
+  final Color color;
+  final VoidCallback? onTapCurrent;
+  final bool showHeaderRow;
+
+  double _ratioFor(int bpm) {
+    final span = originalBpm - startBpm;
+    if (span <= 0) return currentBpm >= originalBpm ? 1.0 : 0.0;
+    return ((bpm - startBpm) / span).clamp(0.0, 1.0);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final currentRatio = _ratioFor(currentBpm);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (showHeaderRow) ...[
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                '$startBpm',
+                style: SpiralsTheme.monoMetric(
+                  size: 11,
+                  color: SpiralsColors.textMuted,
+                ),
+              ),
+              GestureDetector(
+                onTap: onTapCurrent,
+                behavior: HitTestBehavior.opaque,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: color.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(
+                      color: color.withValues(alpha: 0.35),
+                      width: 0.6,
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        '$currentBpm BPM',
+                        style: SpiralsTheme.monoMetric(
+                          size: 11,
+                          weight: FontWeight.w500,
+                          color: color,
+                        ),
+                      ),
+                      if (onTapCurrent != null) ...[
+                        const SizedBox(width: 4),
+                        Icon(
+                          CupertinoIcons.pencil,
+                          size: 10,
+                          color: color,
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+              Text(
+                '$originalBpm',
+                style: SpiralsTheme.monoMetric(
+                  size: 11,
+                  color: SpiralsColors.sage,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+        ],
+        SizedBox(
+          height: 10,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final width = constraints.maxWidth;
+              return Stack(
+                alignment: Alignment.centerLeft,
+                children: [
+                  // Base track
+                  Container(
+                    height: 4,
+                    width: width,
+                    decoration: BoxDecoration(
+                      color: SpiralsColors.hairlineStrong,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                  ),
+                  // Filled progress
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 220),
+                    height: 4,
+                    width: width * currentRatio,
+                    decoration: BoxDecoration(
+                      color: color,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                  ),
+                  // Milestone tick marks
+                  for (final m in milestones)
+                    if (m > startBpm && m < originalBpm)
+                      Positioned(
+                        left: (width * _ratioFor(m) - 1).clamp(0.0, width - 2),
+                        child: Container(
+                          width: 2,
+                          height: 9,
+                          decoration: BoxDecoration(
+                            color: m <= currentBpm
+                                ? SpiralsColors.sage
+                                : SpiralsColors.textPrimary.withValues(alpha: 0.7),
+                            borderRadius: BorderRadius.circular(1),
+                          ),
+                        ),
+                      ),
+                ],
+              );
+            },
+          ),
+        ),
+      ],
     );
   }
 }
@@ -310,10 +471,10 @@ Future<T?> showGlassBottomSheet<T>({
       return ClipRRect(
         borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
         child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+          filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
           child: Container(
             constraints: BoxConstraints(
-              maxHeight: MediaQuery.sizeOf(ctx).height * 0.90,
+              maxHeight: MediaQuery.sizeOf(ctx).height * 0.88,
             ),
             decoration: const BoxDecoration(
               color: Color(0xEA121419),
@@ -347,7 +508,7 @@ Future<T?> showGlassBottomSheet<T>({
   );
 }
 
-/// Subtle ambient dark studio backdrop with faint copper top-right glow.
+/// Subtle ambient dark studio backdrop.
 class StudioBackdrop extends StatelessWidget {
   const StudioBackdrop({super.key, required this.child});
 
@@ -357,41 +518,18 @@ class StudioBackdrop extends StatelessWidget {
   Widget build(BuildContext context) {
     return Stack(
       children: [
-        Container(color: SpiralsColors.canvas),
-        Positioned(
-          top: -140,
-          right: -100,
-          child: IgnorePointer(
-            child: Container(
-              width: 360,
-              height: 360,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: RadialGradient(
-                  colors: [
-                    SpiralsColors.accent.withValues(alpha: 0.08),
-                    Colors.transparent,
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-        Positioned(
-          bottom: -160,
-          left: -120,
-          child: IgnorePointer(
-            child: Container(
-              width: 340,
-              height: 340,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: RadialGradient(
-                  colors: [
-                    SpiralsColors.sage.withValues(alpha: 0.05),
-                    Colors.transparent,
-                  ],
-                ),
+        const Positioned.fill(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topRight,
+                end: Alignment.bottomLeft,
+                colors: [
+                  Color(0xFF141210),
+                  SpiralsColors.canvas,
+                  Color(0xFF0A0D0D),
+                ],
+                stops: [0.0, 0.45, 1.0],
               ),
             ),
           ),
@@ -480,49 +618,67 @@ class MinimalEmptyState extends StatelessWidget {
   }
 }
 
-/// Small icon-first action button with 0.5px hairline border.
-class HairlineIconButton extends StatelessWidget {
+/// Reliable 44x44+ touch-target icon button for iOS PWA & desktop.
+class HairlineIconButton extends StatefulWidget {
   const HairlineIconButton({
     super.key,
     required this.icon,
     required this.onTap,
     this.tooltip,
     this.tint,
-    this.size = 38,
+    this.borderColor,
+    this.fillColor,
+    this.size = 44,
   });
 
   final IconData icon;
   final VoidCallback onTap;
   final String? tooltip;
   final Color? tint;
+  final Color? borderColor;
+  final Color? fillColor;
   final double size;
 
   @override
+  State<HairlineIconButton> createState() => _HairlineIconButtonState();
+}
+
+class _HairlineIconButtonState extends State<HairlineIconButton> {
+  bool _pressed = false;
+
+  @override
   Widget build(BuildContext context) {
-    final btn = InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        width: size,
-        height: size,
+    final btn = GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTapDown: (_) => setState(() => _pressed = true),
+      onTapUp: (_) => setState(() => _pressed = false),
+      onTapCancel: () => setState(() => _pressed = false),
+      onTap: widget.onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 100),
+        width: widget.size,
+        height: widget.size,
         decoration: BoxDecoration(
-          color: SpiralsColors.surfaceElevated.withValues(alpha: 0.75),
-          borderRadius: BorderRadius.circular(12),
+          color: _pressed
+              ? SpiralsColors.surfaceInteractive
+              : (widget.fillColor ??
+                  SpiralsColors.surfaceElevated.withValues(alpha: 0.85)),
+          borderRadius: BorderRadius.circular(13),
           border: Border.all(
-            color: SpiralsColors.hairlineStrong,
-            width: 0.5,
+            color: widget.borderColor ?? SpiralsColors.hairlineStrong,
+            width: 0.6,
           ),
         ),
         child: Icon(
-          icon,
-          size: 17,
-          color: tint ?? SpiralsColors.textPrimary,
+          widget.icon,
+          size: 18,
+          color: widget.tint ?? SpiralsColors.textPrimary,
         ),
       ),
     );
 
-    if (tooltip == null) return btn;
-    return Tooltip(message: tooltip!, child: btn);
+    if (widget.tooltip == null) return btn;
+    return Tooltip(message: widget.tooltip!, child: btn);
   }
 }
 
@@ -559,4 +715,213 @@ class MetaGlyph extends StatelessWidget {
       ],
     );
   }
+}
+
+/// Unified MM : SS duration field where the ':' separator cannot be deleted.
+class DurationColonInput extends StatelessWidget {
+  const DurationColonInput({
+    super.key,
+    required this.minutesController,
+    required this.secondsController,
+    this.minHint = '04',
+    this.secHint = '30',
+    this.autoFocusMinutes = false,
+  });
+
+  final TextEditingController minutesController;
+  final TextEditingController secondsController;
+  final String minHint;
+  final String secHint;
+  final bool autoFocusMinutes;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 48,
+      padding: const EdgeInsets.symmetric(horizontal: 14),
+      decoration: BoxDecoration(
+        color: SpiralsColors.surfaceElevated,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: SpiralsColors.hairline, width: 0.6),
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          const Icon(
+            CupertinoIcons.clock,
+            size: 15,
+            color: SpiralsColors.textMuted,
+          ),
+          const SizedBox(width: 10),
+          SizedBox(
+            width: 46,
+            child: TextField(
+              controller: minutesController,
+              autofocus: autoFocusMinutes,
+              keyboardType: TextInputType.number,
+              textAlign: TextAlign.center,
+              maxLength: 3,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              style: SpiralsTheme.monoMetric(size: 18),
+              decoration: InputDecoration(
+                counterText: '',
+                filled: false,
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                contentPadding: EdgeInsets.zero,
+                hintText: minHint,
+                hintStyle: SpiralsTheme.monoMetric(
+                  size: 18,
+                  color: SpiralsColors.textMuted,
+                ),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Text(
+              ':',
+              style: SpiralsTheme.monoMetric(
+                size: 18,
+                color: SpiralsColors.accent,
+              ),
+            ),
+          ),
+          SizedBox(
+            width: 46,
+            child: TextField(
+              controller: secondsController,
+              keyboardType: TextInputType.number,
+              textAlign: TextAlign.center,
+              maxLength: 2,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              style: SpiralsTheme.monoMetric(size: 18),
+              decoration: InputDecoration(
+                counterText: '',
+                filled: false,
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                contentPadding: EdgeInsets.zero,
+                hintText: secHint,
+                hintStyle: SpiralsTheme.monoMetric(
+                  size: 18,
+                  color: SpiralsColors.textMuted,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Prompts user to type a new Current BPM directly using a numeric keyboard.
+Future<int?> showTempoInputDialog({
+  required BuildContext context,
+  required int initialBpm,
+  required int maxBpm,
+}) async {
+  final ctrl = TextEditingController(text: '$initialBpm');
+  final result = await showDialog<int>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      backgroundColor: SpiralsColors.surfaceElevated,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: const BorderSide(color: SpiralsColors.hairlineStrong, width: 0.6),
+      ),
+      title: const EyebrowLabel('Current Tempo (BPM)'),
+      content: TextField(
+        controller: ctrl,
+        autofocus: true,
+        keyboardType: TextInputType.number,
+        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+        textAlign: TextAlign.center,
+        style: SpiralsTheme.monoMetric(size: 28, color: SpiralsColors.accent),
+        decoration: InputDecoration(
+          hintText: '$initialBpm',
+          suffixText: 'BPM',
+        ),
+        onSubmitted: (v) {
+          final parsed = int.tryParse(v.trim());
+          if (parsed != null) {
+            Navigator.pop(ctx, parsed.clamp(20, maxBpm));
+          }
+        },
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () {
+            final parsed = int.tryParse(ctrl.text.trim());
+            if (parsed == null) return;
+            Navigator.pop(ctx, parsed.clamp(20, maxBpm));
+          },
+          style: FilledButton.styleFrom(
+            backgroundColor: SpiralsColors.accent,
+            foregroundColor: SpiralsColors.canvas,
+          ),
+          child: const Text('Set'),
+        ),
+      ],
+    ),
+  );
+  ctrl.dispose();
+  return result;
+}
+
+/// Prompts user to type custom countdown MM : SS.
+Future<int?> showCountdownEditDialog({
+  required BuildContext context,
+  required int initialSeconds,
+}) async {
+  final minCtrl = TextEditingController(text: '${initialSeconds ~/ 60}');
+  final secCtrl = TextEditingController(
+    text: (initialSeconds % 60).toString().padLeft(2, '0'),
+  );
+  final result = await showDialog<int>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      backgroundColor: SpiralsColors.surfaceElevated,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: const BorderSide(color: SpiralsColors.hairlineStrong, width: 0.6),
+      ),
+      title: const EyebrowLabel('Countdown Timer'),
+      content: DurationColonInput(
+        minutesController: minCtrl,
+        secondsController: secCtrl,
+        autoFocusMinutes: true,
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () {
+            final m = int.tryParse(minCtrl.text.trim()) ?? 0;
+            final s = (int.tryParse(secCtrl.text.trim()) ?? 0).clamp(0, 59);
+            final total = (m * 60) + s;
+            if (total <= 0) return;
+            Navigator.pop(ctx, total);
+          },
+          style: FilledButton.styleFrom(
+            backgroundColor: SpiralsColors.accent,
+            foregroundColor: SpiralsColors.canvas,
+          ),
+          child: const Text('Set'),
+        ),
+      ],
+    ),
+  );
+  minCtrl.dispose();
+  secCtrl.dispose();
+  return result;
 }

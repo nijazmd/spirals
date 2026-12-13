@@ -2,27 +2,53 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../../domain/models/song.dart';
+import '../../../../domain/models/song_section.dart';
 import '../../../core/state/spirals_store.dart';
 import '../../../core/theme/spirals_theme.dart';
 import '../../../core/widgets/glass_components.dart';
-import '../../../../domain/models/song.dart';
-import '../../../../domain/models/song_section.dart';
-import '../../library/widgets/song_editor_sheet.dart';
 import '../widgets/section_action_sheet.dart';
 
-class QueueView extends StatelessWidget {
+class QueueView extends StatefulWidget {
   const QueueView({super.key, required this.store});
 
   final SpiralsStore store;
 
   @override
+  State<QueueView> createState() => _QueueViewState();
+}
+
+class _QueueViewState extends State<QueueView> {
+  bool _reorderMode = false;
+
+  Future<void> _editBpm(SongSection section, Song song) async {
+    final start = section.startingBpm ?? (song.originalBpm * 0.65).round();
+    final cur = section.currentBpm ?? start;
+    final next = await showTempoInputDialog(
+      context: context,
+      initialBpm: cur,
+      maxBpm: song.originalBpm,
+    );
+    if (next == null) return;
+    await widget.store.updateCurrentBpm(section: section, currentBpm: next);
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final store = widget.store;
+
     return ListenableBuilder(
       listenable: store,
       builder: (context, _) {
-        final queue = store.learningQueue;
+        final queued = store.catalogedSections;
+        final learning = store.learningQueue;
         final paused = store.pausedSections;
-        final repertoire = store.repertoireSections;
+        final mastered = store.repertoireSections;
+
+        final hasAny = queued.isNotEmpty ||
+            learning.isNotEmpty ||
+            paused.isNotEmpty ||
+            mastered.isNotEmpty;
 
         return CustomScrollView(
           slivers: [
@@ -40,7 +66,7 @@ class QueueView extends StatelessWidget {
                           Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const EyebrowLabel('Learning Queue'),
+                              const EyebrowLabel('Practice Deck'),
                               const SizedBox(height: 4),
                               Text(
                                 'Spirals',
@@ -51,57 +77,98 @@ class QueueView extends StatelessWidget {
                               ),
                             ],
                           ),
-                          Row(
-                            children: [
-                              HairlineIconButton(
-                                icon: CupertinoIcons.add,
-                                tooltip: 'Add Song',
-                                tint: SpiralsColors.accent,
-                                onTap: () => showSongEditorSheet(
-                                  context: context,
-                                  store: store,
-                                ),
-                              ),
-                            ],
+                          HairlineIconButton(
+                            icon: CupertinoIcons.add,
+                            tooltip: 'Add Song',
+                            tint: SpiralsColors.accent,
+                            onTap: () => context.push('/library/add-song'),
                           ),
                         ],
                       ),
                       const SizedBox(height: 16),
-                      _SummaryStrip(store: store),
+                      _SummaryStrip(
+                        queueCount: queued.length,
+                        learningCount: learning.length,
+                        masteredCount: mastered.length,
+                      ),
                     ],
                   ),
                 ),
               ),
             ),
-            if (queue.isEmpty && paused.isEmpty && repertoire.isEmpty)
+            if (!hasAny)
               SliverFillRemaining(
                 hasScrollBody: false,
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 100),
-                  child: MinimalEmptyState(
-                    icon: CupertinoIcons.guitars,
-                    title: 'No sections queued yet',
-                    actionLabel: 'Add Song',
-                    onAction: () => showSongEditorSheet(
-                      context: context,
-                      store: store,
-                    ),
-                    secondaryLabel: 'Load Burden · Opeth',
-                    onSecondary: store.seedSampleSong,
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 120),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      MinimalEmptyState(
+                        icon: CupertinoIcons.guitars,
+                        title: 'No songs queued yet',
+                        actionLabel: 'Add Song',
+                        onAction: () => context.push('/library/add-song'),
+                        secondaryLabel: 'Load Burden · Opeth',
+                        onSecondary: store.seedSampleSong,
+                      ),
+                      const SizedBox(height: 24),
+                      const _VersionFooter(),
+                    ],
                   ),
                 ),
               )
             else ...[
-              if (queue.isNotEmpty) ...[
-                const SliverPadding(
-                  padding: EdgeInsets.fromLTRB(20, 6, 20, 10),
+              if (learning.isNotEmpty) ...[
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 10),
                   sliver: SliverToBoxAdapter(
                     child: EyebrowLabel(
-                      'Up Next',
-                      trailing: Icon(
-                        CupertinoIcons.arrow_up_arrow_down,
-                        size: 12,
-                        color: SpiralsColors.textMuted,
+                      'Learning',
+                      trailing: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () =>
+                            setState(() => _reorderMode = !_reorderMode),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: _reorderMode
+                                ? SpiralsColors.accent.withValues(alpha: 0.16)
+                                : SpiralsColors.surfaceElevated,
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(
+                              color: _reorderMode
+                                  ? SpiralsColors.accent.withValues(alpha: 0.45)
+                                  : SpiralsColors.hairline,
+                              width: 0.6,
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                CupertinoIcons.arrow_up_arrow_down,
+                                size: 12,
+                                color: _reorderMode
+                                    ? SpiralsColors.accent
+                                    : SpiralsColors.textMuted,
+                              ),
+                              if (_reorderMode) ...[
+                                const SizedBox(width: 4),
+                                const Text(
+                                  'Done',
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    color: SpiralsColors.accent,
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
                       ),
                     ),
                   ),
@@ -109,14 +176,14 @@ class QueueView extends StatelessWidget {
                 SliverPadding(
                   padding: const EdgeInsets.symmetric(horizontal: 20),
                   sliver: SliverReorderableList(
-                    itemCount: queue.length,
+                    itemCount: learning.length,
                     onReorderItem: store.reorderLearningQueue,
                     proxyDecorator: (child, index, animation) => Material(
                       color: Colors.transparent,
                       child: child,
                     ),
                     itemBuilder: (context, index) {
-                      final sec = queue[index];
+                      final sec = learning[index];
                       final song = store.songById(sec.songId);
                       if (song == null) {
                         return SizedBox.shrink(key: ValueKey(sec.id));
@@ -128,18 +195,58 @@ class QueueView extends StatelessWidget {
                           index: index,
                           section: sec,
                           song: song,
-                          showDragHandle: true,
+                          showDragHandle: _reorderMode,
                           onTap: () => showSectionActionSheet(
                             context: context,
                             store: store,
                             section: sec,
                             song: song,
                           ),
+                          onEditBpm: () => _editBpm(sec, song),
                           onPlay: () {
                             store.selectStudioSection(sec.id);
                             context.go('/studio');
                           },
                         ),
+                      );
+                    },
+                  ),
+                ),
+              ],
+              if (queued.isNotEmpty) ...[
+                const SliverPadding(
+                  padding: EdgeInsets.fromLTRB(20, 16, 20, 10),
+                  sliver: SliverToBoxAdapter(child: EyebrowLabel('Queue')),
+                ),
+                SliverPadding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  sliver: SliverList.separated(
+                    itemCount: queued.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 10),
+                    itemBuilder: (context, i) {
+                      final sec = queued[i];
+                      final song = store.songById(sec.songId);
+                      if (song == null) return const SizedBox.shrink();
+                      return _QueueCard(
+                        index: i,
+                        section: sec,
+                        song: song,
+                        showDragHandle: false,
+                        showTempoBar: false,
+                        onTap: () => showSectionActionSheet(
+                          context: context,
+                          store: store,
+                          section: sec,
+                          song: song,
+                        ),
+                        onPlay: () async {
+                          await store.setSectionStatus(
+                            sec,
+                            SectionStatus.learning,
+                          );
+                          store.selectStudioSection(sec.id);
+                          if (context.mounted) context.go('/studio');
+                        },
                       );
                     },
                   ),
@@ -170,6 +277,7 @@ class QueueView extends StatelessWidget {
                           section: sec,
                           song: song,
                         ),
+                        onEditBpm: () => _editBpm(sec, song),
                         onPlay: () {
                           store.selectStudioSection(sec.id);
                           context.go('/studio');
@@ -179,20 +287,20 @@ class QueueView extends StatelessWidget {
                   ),
                 ),
               ],
-              if (repertoire.isNotEmpty) ...[
+              if (mastered.isNotEmpty) ...[
                 const SliverPadding(
                   padding: EdgeInsets.fromLTRB(20, 18, 20, 10),
                   sliver: SliverToBoxAdapter(
-                    child: EyebrowLabel('Repertoire'),
+                    child: EyebrowLabel('Mastered'),
                   ),
                 ),
                 SliverPadding(
                   padding: const EdgeInsets.symmetric(horizontal: 20),
                   sliver: SliverList.separated(
-                    itemCount: repertoire.length,
+                    itemCount: mastered.length,
                     separatorBuilder: (_, _) => const SizedBox(height: 10),
                     itemBuilder: (context, i) {
-                      final sec = repertoire[i];
+                      final sec = mastered[i];
                       final song = store.songById(sec.songId);
                       if (song == null) return const SizedBox.shrink();
                       return _QueueCard(
@@ -215,7 +323,10 @@ class QueueView extends StatelessWidget {
                   ),
                 ),
               ],
-              const SliverToBoxAdapter(child: SizedBox(height: 110)),
+              const SliverPadding(
+                padding: EdgeInsets.fromLTRB(20, 26, 20, 128),
+                sliver: SliverToBoxAdapter(child: _VersionFooter()),
+              ),
             ],
           ],
         );
@@ -224,36 +335,57 @@ class QueueView extends StatelessWidget {
   }
 }
 
-class _SummaryStrip extends StatelessWidget {
-  const _SummaryStrip({required this.store});
+class _VersionFooter extends StatelessWidget {
+  const _VersionFooter();
 
-  final SpiralsStore store;
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Text(
+        appVersionLabel,
+        style: TextStyle(
+          fontSize: 10,
+          letterSpacing: 1.2,
+          color: SpiralsColors.textMuted.withValues(alpha: 0.65),
+        ),
+      ),
+    );
+  }
+}
+
+class _SummaryStrip extends StatelessWidget {
+  const _SummaryStrip({
+    required this.queueCount,
+    required this.learningCount,
+    required this.masteredCount,
+  });
+
+  final int queueCount;
+  final int learningCount;
+  final int masteredCount;
 
   @override
   Widget build(BuildContext context) {
     return GlassCard(
       radius: 18,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           _MetricCol(
-            label: 'ACTIVE',
-            value: '${store.learningQueue.length}',
+            label: 'QUEUE',
+            value: '$queueCount',
+            color: SpiralsColors.slateBlue,
+          ),
+          _MetricCol(
+            label: 'LEARNING',
+            value: '$learningCount',
             color: SpiralsColors.accent,
           ),
           _MetricCol(
-            label: 'REPERTOIRE',
-            value: '${store.repertoireSections.length}',
+            label: 'MASTERED',
+            value: '$masteredCount',
             color: SpiralsColors.sage,
-          ),
-          _MetricCol(
-            label: 'LEARN',
-            value: formatCompactDuration(store.totalLearningSeconds),
-          ),
-          _MetricCol(
-            label: 'PRACTICE',
-            value: formatCompactDuration(store.totalPracticeSeconds),
           ),
         ],
       ),
@@ -285,11 +417,11 @@ class _MetricCol extends StatelessWidget {
             color: SpiralsColors.textMuted,
           ),
         ),
-        const SizedBox(height: 3),
+        const SizedBox(height: 4),
         Text(
           value,
           style: SpiralsTheme.monoMetric(
-            size: 16,
+            size: 20,
             weight: FontWeight.w400,
             color: color ?? SpiralsColors.textPrimary,
           ),
@@ -305,7 +437,9 @@ class _QueueCard extends StatelessWidget {
     required this.section,
     required this.song,
     required this.showDragHandle,
+    this.showTempoBar = true,
     required this.onTap,
+    this.onEditBpm,
     required this.onPlay,
   });
 
@@ -313,105 +447,122 @@ class _QueueCard extends StatelessWidget {
   final SongSection section;
   final Song song;
   final bool showDragHandle;
+  final bool showTempoBar;
   final VoidCallback onTap;
+  final VoidCallback? onEditBpm;
   final VoidCallback onPlay;
 
   @override
   Widget build(BuildContext context) {
     final isDone = section.status == SectionStatus.completed;
-    final ringColor = isDone
+    final barColor = isDone
         ? SpiralsColors.sage
         : (section.status == SectionStatus.paused
             ? SpiralsColors.slateBlue
             : SpiralsColors.accent);
 
-    final curBpm = section.currentBpm ?? song.originalBpm;
-    final nextBpm = section.nextTargetBpm(song.originalBpm);
+    final startBpm = section.startingBpm ?? (song.originalBpm * 0.65).round();
+    final curBpm = section.currentBpm ?? startBpm;
 
     return GlassCard(
       radius: 20,
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+      padding: const EdgeInsets.all(16),
       onTap: onTap,
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (showDragHandle) ...[
-            ReorderableDragStartListener(
-              index: index,
-              child: const Padding(
-                padding: EdgeInsets.only(right: 10),
-                child: Icon(
-                  CupertinoIcons.line_horizontal_3,
-                  size: 16,
-                  color: SpiralsColors.textMuted,
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (showDragHandle)
+                ReorderableDragStartListener(
+                  index: index,
+                  child: const Padding(
+                    padding: EdgeInsets.only(right: 12, top: 4),
+                    child: Icon(
+                      CupertinoIcons.line_horizontal_3,
+                      size: 18,
+                      color: SpiralsColors.accent,
+                    ),
+                  ),
                 ),
-              ),
-            ),
-          ],
-          HairlineProgressRing(
-            progress: section.progressRatio(song.originalBpm),
-            size: 46,
-            color: ringColor,
-            child: Text(
-              '$curBpm',
-              style: SpiralsTheme.monoMetric(
-                size: 12,
-                weight: FontWeight.w500,
-                color: SpiralsColors.textPrimary,
-              ),
-            ),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  section.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  '${song.title} · ${song.bandName}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.bodyMedium,
-                ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    TintedChip(
-                      label: section.playerName ?? section.displayRole,
-                      icon: section.role.icon,
-                      tint: section.role.tint,
-                      compact: true,
+                    // 1. Song Title (largest)
+                    Text(
+                      song.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w500,
+                          ),
                     ),
-                    TintedChip(
-                      label: song.tuningLabel,
-                      tint: SpiralsColors.slateBlue,
-                      compact: true,
+                    const SizedBox(height: 2),
+                    // 2. Band Name (off color)
+                    Text(
+                      song.bandName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                            color: SpiralsColors.textSecondary,
+                          ),
                     ),
-                    if (!isDone)
-                      TintedChip(
-                        label: '→ $nextBpm',
-                        tint: SpiralsColors.accent,
-                        compact: true,
+                    const SizedBox(height: 4),
+                    // 3. Section Name (smaller)
+                    Text(
+                      section.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        color: SpiralsColors.textMuted,
+                        letterSpacing: 0.2,
                       ),
+                    ),
                   ],
                 ),
-              ],
+              ),
+              const SizedBox(width: 10),
+              HairlineIconButton(
+                icon: CupertinoIcons.play_fill,
+                tint: barColor,
+                tooltip: 'Open in Studio',
+                onTap: onPlay,
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              TintedChip(
+                label: section.playerName ?? section.displayRole,
+                icon: section.role.icon,
+                tint: section.role.tint,
+                compact: true,
+              ),
+              TintedChip(
+                label: song.tuning,
+                tint: SpiralsColors.slateBlue,
+                compact: true,
+              ),
+            ],
+          ),
+          if (showTempoBar) ...[
+            const SizedBox(height: 14),
+            TempoLinearBar(
+              startBpm: startBpm,
+              currentBpm: curBpm,
+              originalBpm: song.originalBpm,
+              milestones: section.milestones,
+              color: barColor,
+              onTapCurrent: isDone ? null : onEditBpm,
             ),
-          ),
-          const SizedBox(width: 8),
-          HairlineIconButton(
-            icon: CupertinoIcons.play_fill,
-            tint: ringColor,
-            tooltip: 'Open in Studio',
-            onTap: onPlay,
-          ),
+          ],
         ],
       ),
     );

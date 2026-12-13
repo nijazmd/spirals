@@ -99,8 +99,8 @@ class AdaptiveShell extends StatelessWidget {
                         children: [
                           Positioned.fill(child: navigationShell),
                           Positioned(
-                            left: 20,
-                            right: 20,
+                            left: 18,
+                            right: 18,
                             bottom: 14,
                             child: SafeArea(
                               top: false,
@@ -147,24 +147,24 @@ class _FloatingPillNav extends StatelessWidget {
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.55),
-            blurRadius: 28,
-            offset: const Offset(0, 12),
+            blurRadius: 24,
+            offset: const Offset(0, 10),
           ),
         ],
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(999),
         child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
+          filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
           child: Container(
-            height: 62,
+            height: 64,
             padding: const EdgeInsets.symmetric(horizontal: 10),
             decoration: BoxDecoration(
               color: SpiralsColors.navGlassFill,
               borderRadius: BorderRadius.circular(999),
               border: Border.all(
                 color: SpiralsColors.hairlineStrong,
-                width: 0.5,
+                width: 0.6,
               ),
             ),
             child: Row(
@@ -205,11 +205,11 @@ class _PillDestination extends StatelessWidget {
         active ? SpiralsColors.textPrimary : SpiralsColors.textMuted;
 
     return Expanded(
-      child: InkWell(
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
         onTap: onTap,
-        borderRadius: BorderRadius.circular(999),
         child: SizedBox(
-          height: 54,
+          height: 60,
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
@@ -248,7 +248,7 @@ class _PillDestination extends StatelessWidget {
               ),
               const SizedBox(height: 3),
               AnimatedContainer(
-                duration: const Duration(milliseconds: 180),
+                duration: const Duration(milliseconds: 160),
                 width: active ? 4 : 0,
                 height: active ? 4 : 0,
                 decoration: const BoxDecoration(
@@ -282,7 +282,7 @@ class _SideRail extends StatelessWidget {
       child: ClipRRect(
         borderRadius: BorderRadius.circular(24),
         child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+          filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
           child: Container(
             width: 78,
             decoration: BoxDecoration(
@@ -290,7 +290,7 @@ class _SideRail extends StatelessWidget {
               borderRadius: BorderRadius.circular(24),
               border: Border.all(
                 color: SpiralsColors.hairlineStrong,
-                width: 0.5,
+                width: 0.6,
               ),
             ),
             padding: const EdgeInsets.symmetric(vertical: 20),
@@ -335,11 +335,11 @@ class _RailDestination extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
       onTap: onTap,
-      borderRadius: BorderRadius.circular(16),
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 160),
+        duration: const Duration(milliseconds: 140),
         width: 58,
         padding: const EdgeInsets.symmetric(vertical: 10),
         decoration: BoxDecoration(
@@ -351,7 +351,7 @@ class _RailDestination extends StatelessWidget {
             color: active
                 ? SpiralsColors.accent.withValues(alpha: 0.30)
                 : Colors.transparent,
-            width: 0.5,
+            width: 0.6,
           ),
         ),
         child: Column(

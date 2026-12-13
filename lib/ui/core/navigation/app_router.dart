@@ -6,6 +6,7 @@ import '../../features/library/views/band_detail_view.dart';
 import '../../features/library/views/library_view.dart';
 import '../../features/library/views/player_detail_view.dart';
 import '../../features/library/views/song_detail_view.dart';
+import '../../features/library/views/song_editor_view.dart';
 import '../../features/log/views/log_view.dart';
 import '../../features/queue/views/queue_view.dart';
 import '../../features/studio/views/studio_view.dart';
@@ -13,8 +14,12 @@ import '../state/spirals_store.dart';
 import '../theme/spirals_theme.dart';
 import 'adaptive_shell.dart';
 
+final GlobalKey<NavigatorState> _rootNavigatorKey =
+    GlobalKey<NavigatorState>(debugLabel: 'root');
+
 GoRouter createSpiralsRouter(SpiralsStore store) {
   return GoRouter(
+    navigatorKey: _rootNavigatorKey,
     initialLocation: '/queue',
     refreshListenable: store,
     redirect: (context, state) {
@@ -30,6 +35,19 @@ GoRouter createSpiralsRouter(SpiralsStore store) {
       GoRoute(
         path: '/auth',
         builder: (context, state) => AuthView(store: store),
+      ),
+      GoRoute(
+        path: '/library/add-song',
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) => SongEditorView(store: store),
+      ),
+      GoRoute(
+        path: '/library/edit-song/:id',
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) => SongEditorView(
+          store: store,
+          existingSongId: state.pathParameters['id'],
+        ),
       ),
       StatefulShellRoute.indexedStack(
         builder: (context, state, navigationShell) {
@@ -66,6 +84,7 @@ GoRouter createSpiralsRouter(SpiralsStore store) {
                 routes: [
                   GoRoute(
                     path: 'song/:id',
+                    parentNavigatorKey: _rootNavigatorKey,
                     builder: (context, state) => SongDetailView(
                       store: store,
                       songId: state.pathParameters['id']!,
@@ -73,6 +92,7 @@ GoRouter createSpiralsRouter(SpiralsStore store) {
                   ),
                   GoRoute(
                     path: 'band/:id',
+                    parentNavigatorKey: _rootNavigatorKey,
                     builder: (context, state) => BandDetailView(
                       store: store,
                       bandId: state.pathParameters['id']!,
@@ -80,6 +100,7 @@ GoRouter createSpiralsRouter(SpiralsStore store) {
                   ),
                   GoRoute(
                     path: 'player/:id',
+                    parentNavigatorKey: _rootNavigatorKey,
                     builder: (context, state) => PlayerDetailView(
                       store: store,
                       playerId: state.pathParameters['id']!,

@@ -2,14 +2,13 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../core/state/spirals_store.dart';
-import '../../../core/theme/spirals_theme.dart';
-import '../../../core/widgets/glass_components.dart';
 import '../../../../domain/models/band.dart';
 import '../../../../domain/models/player.dart';
 import '../../../../domain/models/song.dart';
 import '../../../../domain/models/song_section.dart';
-import '../widgets/song_editor_sheet.dart';
+import '../../../core/state/spirals_store.dart';
+import '../../../core/theme/spirals_theme.dart';
+import '../../../core/widgets/glass_components.dart';
 
 enum _LibrarySegment { songs, bands, players }
 
@@ -32,10 +31,7 @@ class _LibraryViewState extends State<LibraryView> {
     return ListenableBuilder(
       listenable: widget.store,
       builder: (context, _) {
-        final genres = {
-          for (final s in widget.store.songs) s.genre,
-        }.toList()
-          ..sort();
+        final genres = widget.store.savedGenres;
 
         return CustomScrollView(
           slivers: [
@@ -67,10 +63,7 @@ class _LibraryViewState extends State<LibraryView> {
                             icon: CupertinoIcons.add,
                             tint: SpiralsColors.accent,
                             tooltip: 'Add Song',
-                            onTap: () => showSongEditorSheet(
-                              context: context,
-                              store: widget.store,
-                            ),
+                            onTap: () => context.push('/library/add-song'),
                           ),
                         ],
                       ),
@@ -159,7 +152,7 @@ class _LibraryViewState extends State<LibraryView> {
               ),
             ),
             ..._buildListSlivers(context),
-            const SliverToBoxAdapter(child: SizedBox(height: 110)),
+            const SliverToBoxAdapter(child: SizedBox(height: 128)),
           ],
         );
       },
@@ -185,15 +178,12 @@ class _LibraryViewState extends State<LibraryView> {
           SliverFillRemaining(
             hasScrollBody: false,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 100),
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 120),
               child: MinimalEmptyState(
                 icon: CupertinoIcons.music_note_list,
                 title: 'No songs found',
                 actionLabel: 'Add Song',
-                onAction: () => showSongEditorSheet(
-                  context: context,
-                  store: widget.store,
-                ),
+                onAction: () => context.push('/library/add-song'),
               ),
             ),
           ),
@@ -300,9 +290,10 @@ class _SegmentChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
+      behavior: HitTestBehavior.opaque,
       onTap: onTap,
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 160),
+        duration: const Duration(milliseconds: 140),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
         decoration: BoxDecoration(
           color: selected
@@ -371,6 +362,7 @@ class _SongCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
                 child: Column(
@@ -378,7 +370,9 @@ class _SongCard extends StatelessWidget {
                   children: [
                     Text(
                       song.title,
-                      style: Theme.of(context).textTheme.titleMedium,
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                            fontSize: 16,
+                          ),
                     ),
                     const SizedBox(height: 2),
                     Text(
@@ -388,17 +382,19 @@ class _SongCard extends StatelessWidget {
                   ],
                 ),
               ),
-              TintedChip(
-                label: song.genre,
-                tint: SpiralsColors.accent,
-                compact: true,
-              ),
+              if (song.genre.isNotEmpty)
+                TintedChip(
+                  label: song.genre,
+                  tint: SpiralsColors.accent,
+                  compact: true,
+                ),
             ],
           ),
           const SizedBox(height: 12),
-          Wrap(
-            spacing: 12,
-            runSpacing: 6,
+          const Divider(color: SpiralsColors.hairline, height: 1),
+          const SizedBox(height: 10),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               MetaGlyph(
                 icon: CupertinoIcons.metronome,
@@ -406,7 +402,7 @@ class _SongCard extends StatelessWidget {
               ),
               MetaGlyph(
                 icon: CupertinoIcons.tuningfork,
-                value: song.tuningLabel,
+                value: song.tuning,
               ),
               MetaGlyph(
                 icon: CupertinoIcons.time,
@@ -421,8 +417,8 @@ class _SongCard extends StatelessWidget {
                   icon: CupertinoIcons.flame,
                   value: '$learningCount',
                   color: SpiralsColors.accent,
-                ),
-              if (repCount > 0)
+                )
+              else if (repCount > 0)
                 MetaGlyph(
                   icon: CupertinoIcons.check_mark_circled,
                   value: '$repCount',
@@ -477,7 +473,7 @@ class _BandCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(band.name, style: Theme.of(context).textTheme.titleMedium),
-                if (band.primaryGenre != null)
+                if (band.primaryGenre != null && band.primaryGenre!.isNotEmpty)
                   Text(
                     band.primaryGenre!,
                     style: Theme.of(context).textTheme.bodyMedium,

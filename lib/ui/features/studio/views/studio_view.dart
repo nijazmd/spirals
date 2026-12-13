@@ -57,11 +57,11 @@ class StudioView extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        sec.title,
+                        song.title,
                         style: Theme.of(ctx).textTheme.titleMedium,
                       ),
                       Text(
-                        '${song.title} · ${song.bandName}',
+                        '${song.bandName} · ${sec.title}',
                         style: Theme.of(ctx).textTheme.bodyMedium,
                       ),
                     ],
@@ -80,6 +80,34 @@ class StudioView extends StatelessWidget {
     );
   }
 
+  Future<void> _editCountdown(BuildContext context) async {
+    if (store.isTimerRunning || store.timerMode != TimerMode.countDown) return;
+    final secs = await showCountdownEditDialog(
+      context: context,
+      initialSeconds: store.countdownTargetSeconds,
+    );
+    if (secs != null) {
+      store.setCountdownSeconds(secs);
+    }
+  }
+
+  Future<void> _editCurrentBpm(
+    BuildContext context,
+    SongSection section,
+    Song song,
+  ) async {
+    final start = section.startingBpm ?? (song.originalBpm * 0.65).round();
+    final cur = section.currentBpm ?? start;
+    final next = await showTempoInputDialog(
+      context: context,
+      initialBpm: cur,
+      maxBpm: song.originalBpm,
+    );
+    if (next != null) {
+      await store.updateCurrentBpm(section: section, currentBpm: next);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -91,7 +119,7 @@ class StudioView extends StatelessWidget {
         if (section == null || song == null) {
           return SafeArea(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 20, 20, 100),
+              padding: const EdgeInsets.fromLTRB(20, 20, 20, 128),
               child: MinimalEmptyState(
                 icon: CupertinoIcons.timer,
                 title: 'Queue a song section to start',
@@ -104,16 +132,20 @@ class StudioView extends StatelessWidget {
 
         final isRep = section.status == SectionStatus.completed;
         final modeAccent = isRep ? SpiralsColors.sage : SpiralsColors.accent;
-        final ringProgress = store.timerMode == TimerMode.countUp
-            ? ((store.elapsedSeconds % 60) / 60.0)
-            : (store.countdownTargetSeconds > 0
+        final isCountdown = store.timerMode == TimerMode.countDown;
+        final ringProgress = isCountdown
+            ? (store.countdownTargetSeconds > 0
                 ? (store.displayTimerSeconds / store.countdownTargetSeconds)
-                : 0.0);
+                : 0.0)
+            : ((store.elapsedSeconds % 60) / 60.0);
+
+        final startBpm = section.startingBpm ?? (song.originalBpm * 0.65).round();
+        final curBpm = section.currentBpm ?? startBpm;
 
         return SafeArea(
           bottom: false,
           child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(20, 18, 20, 110),
+            padding: const EdgeInsets.fromLTRB(20, 18, 20, 128),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -138,7 +170,7 @@ class StudioView extends StatelessWidget {
                       children: [
                         HairlineIconButton(
                           icon: CupertinoIcons.slider_horizontal_3,
-                          tooltip: 'Tempo Ladder',
+                          tooltip: 'Options',
                           onTap: () => showSectionActionSheet(
                             context: context,
                             store: store,
@@ -174,7 +206,7 @@ class StudioView extends StatelessWidget {
                       borderRadius: BorderRadius.circular(999),
                       border: Border.all(
                         color: SpiralsColors.hairline,
-                        width: 0.5,
+                        width: 0.6,
                       ),
                     ),
                     child: Row(
@@ -183,20 +215,20 @@ class StudioView extends StatelessWidget {
                         _ModePill(
                           label: 'Up',
                           icon: CupertinoIcons.arrow_up,
-                          selected: store.timerMode == TimerMode.countUp,
+                          selected: !isCountdown,
                           onTap: () => store.setTimerMode(TimerMode.countUp),
                         ),
                         _ModePill(
                           label: 'Down',
                           icon: CupertinoIcons.arrow_down,
-                          selected: store.timerMode == TimerMode.countDown,
+                          selected: isCountdown,
                           onTap: () => store.setTimerMode(TimerMode.countDown),
                         ),
                       ],
                     ),
                   ),
                 ),
-                if (store.timerMode == TimerMode.countDown) ...[
+                if (isCountdown) ...[
                   const SizedBox(height: 12),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
@@ -209,7 +241,7 @@ class StudioView extends StatelessWidget {
                             tint: modeAccent,
                             compact: true,
                             selected: store.countdownTargetSeconds == mins * 60,
-                            onTap: () => store.setCountdownMinutes(mins),
+                            onTap: () => store.setCountdownSeconds(mins * 60),
                           ),
                         ),
                     ],
@@ -225,12 +257,31 @@ class StudioView extends StatelessWidget {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Text(
-                          formatClock(store.displayTimerSeconds),
-                          style: SpiralsTheme.monoMetric(
-                            size: 46,
-                            weight: FontWeight.w300,
-                            letterSpacing: 2,
+                        GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: isCountdown && !store.isTimerRunning
+                              ? () => _editCountdown(context)
+                              : null,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                formatClock(store.displayTimerSeconds),
+                                style: SpiralsTheme.monoMetric(
+                                  size: 46,
+                                  weight: FontWeight.w300,
+                                  letterSpacing: 2,
+                                ),
+                              ),
+                              if (isCountdown && !store.isTimerRunning) ...[
+                                const SizedBox(width: 4),
+                                Icon(
+                                  CupertinoIcons.pencil,
+                                  size: 13,
+                                  color: modeAccent.withValues(alpha: 0.75),
+                                ),
+                              ],
+                            ],
                           ),
                         ),
                         const SizedBox(height: 6),
@@ -285,15 +336,16 @@ class StudioView extends StatelessWidget {
                       tooltip: 'Finish & Log',
                       size: 48,
                       onTap: () {
+                        final loggedSeconds = store.elapsedSeconds;
                         if (store.isTimerRunning) store.pauseTimer();
                         showSessionLogSheet(
                           context: context,
                           store: store,
                           section: section,
                           song: song,
-                          durationSeconds: store.elapsedSeconds,
+                          durationSeconds: loggedSeconds,
                           timerMode: store.timerMode,
-                          targetSeconds: store.timerMode == TimerMode.countDown
+                          targetSeconds: isCountdown
                               ? store.countdownTargetSeconds
                               : null,
                         );
@@ -302,7 +354,36 @@ class StudioView extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 24),
-                _TempoLadderStrip(song: song, section: section),
+                GlassCard(
+                  radius: 18,
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      EyebrowLabel(
+                        'Tempo',
+                        trailing: Text(
+                          'Learn ${formatCompactDuration(section.learningSeconds)} · Practice ${formatCompactDuration(section.practiceSeconds)}',
+                          style: const TextStyle(
+                            fontSize: 10,
+                            color: SpiralsColors.textMuted,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      TempoLinearBar(
+                        startBpm: startBpm,
+                        currentBpm: curBpm,
+                        originalBpm: song.originalBpm,
+                        milestones: section.milestones,
+                        color: modeAccent,
+                        onTapCurrent: isRep
+                            ? null
+                            : () => _editCurrentBpm(context, section, song),
+                      ),
+                    ],
+                  ),
+                ),
               ],
             ),
           ),
@@ -338,12 +419,14 @@ class _ActiveTrackBanner extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  section.title,
-                  style: Theme.of(context).textTheme.titleMedium,
+                  song.title,
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        fontSize: 17,
+                      ),
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  '${song.title} · ${song.bandName}',
+                  '${song.bandName} · ${section.title}',
                   style: Theme.of(context).textTheme.bodyMedium,
                 ),
                 const SizedBox(height: 8),
@@ -358,7 +441,7 @@ class _ActiveTrackBanner extends StatelessWidget {
                       compact: true,
                     ),
                     TintedChip(
-                      label: song.tuningLabel,
+                      label: song.tuning,
                       tint: SpiralsColors.slateBlue,
                       compact: true,
                     ),
@@ -399,10 +482,11 @@ class _ModePill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
+      behavior: HitTestBehavior.opaque,
       onTap: onTap,
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 160),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
+        duration: const Duration(milliseconds: 140),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
         decoration: BoxDecoration(
           color: selected
               ? SpiralsColors.surfaceInteractive
@@ -432,114 +516,6 @@ class _ModePill extends StatelessWidget {
           ],
         ),
       ),
-    );
-  }
-}
-
-class _TempoLadderStrip extends StatelessWidget {
-  const _TempoLadderStrip({required this.song, required this.section});
-
-  final Song song;
-  final SongSection section;
-
-  @override
-  Widget build(BuildContext context) {
-    final start = section.startingBpm ?? (song.originalBpm * 0.65).round();
-    final cur = section.currentBpm ?? start;
-    final next = section.nextTargetBpm(song.originalBpm);
-
-    return GlassCard(
-      radius: 18,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          EyebrowLabel(
-            'Tempo Ladder',
-            trailing: Text(
-              'Learn ${formatCompactDuration(section.learningSeconds)} · Practice ${formatCompactDuration(section.practiceSeconds)}',
-              style: const TextStyle(
-                fontSize: 10,
-                color: SpiralsColors.textMuted,
-              ),
-            ),
-          ),
-          const SizedBox(height: 12),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              _LadderStop(label: 'START', bpm: start),
-              const Icon(
-                CupertinoIcons.arrow_right,
-                size: 12,
-                color: SpiralsColors.textMuted,
-              ),
-              _LadderStop(
-                label: 'CURRENT',
-                bpm: cur,
-                color: SpiralsColors.accent,
-              ),
-              const Icon(
-                CupertinoIcons.arrow_right,
-                size: 12,
-                color: SpiralsColors.textMuted,
-              ),
-              _LadderStop(
-                label: 'NEXT',
-                bpm: next,
-                color: SpiralsColors.accentSoft,
-              ),
-              const Icon(
-                CupertinoIcons.arrow_right,
-                size: 12,
-                color: SpiralsColors.textMuted,
-              ),
-              _LadderStop(
-                label: 'ORIG',
-                bpm: song.originalBpm,
-                color: SpiralsColors.sage,
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _LadderStop extends StatelessWidget {
-  const _LadderStop({
-    required this.label,
-    required this.bpm,
-    this.color,
-  });
-
-  final String label;
-  final int bpm;
-  final Color? color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      children: [
-        Text(
-          label,
-          style: const TextStyle(
-            fontSize: 9,
-            letterSpacing: 1.4,
-            color: SpiralsColors.textMuted,
-          ),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          '$bpm',
-          style: SpiralsTheme.monoMetric(
-            size: 16,
-            weight: FontWeight.w400,
-            color: color ?? SpiralsColors.textPrimary,
-          ),
-        ),
-      ],
     );
   }
 }

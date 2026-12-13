@@ -154,7 +154,12 @@ void main() {
                   children: [
                     EyebrowLabel('Tempo'),
                     SizedBox(height: 8),
-                    HairlineProgressRing(progress: 0.7, child: Text('94')),
+                    TempoLinearBar(
+                      startBpm: 70,
+                      currentBpm: 94,
+                      originalBpm: 134,
+                      milestones: [85, 110],
+                    ),
                     SizedBox(height: 8),
                     TintedChip(label: 'Lead', tint: SpiralsColors.accent),
                   ],
@@ -166,7 +171,9 @@ void main() {
       );
 
       expect(find.text('TEMPO'), findsOneWidget);
-      expect(find.text('94'), findsOneWidget);
+      expect(find.text('70'), findsOneWidget);
+      expect(find.text('94 BPM'), findsOneWidget);
+      expect(find.text('134'), findsOneWidget);
       expect(find.text('Lead'), findsOneWidget);
     });
   });

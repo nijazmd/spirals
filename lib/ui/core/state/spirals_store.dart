@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../data/repositories/spirals_repository.dart';
@@ -12,6 +12,8 @@ import '../../../domain/models/player.dart';
 import '../../../domain/models/practice_session.dart';
 import '../../../domain/models/song.dart';
 import '../../../domain/models/song_section.dart';
+import 'timer_persistence_stub.dart'
+    if (dart.library.js_interop) 'timer_persistence_web.dart';
 
 class LineupDraft {
   LineupDraft({
@@ -51,13 +53,15 @@ class SectionDraft {
   final List<int> milestones;
 }
 
-/// Central reactive ViewModel/Store coordinating Auth, Firestore sync, and Studio timer.
-class SpiralsStore extends ChangeNotifier {
+/// Central reactive ViewModel/Store coordinating Auth, Firestore sync, and wall-clock Studio timer.
+class SpiralsStore extends ChangeNotifier with WidgetsBindingObserver {
   SpiralsStore({
     required AuthService authService,
     required SpiralsRepository repository,
   })  : _auth = authService,
         _repo = repository {
+    WidgetsBinding.instance.addObserver(this);
+    _restoreTimerState();
     _authSub = _auth.authStateChanges.listen(_onAuthChanged);
   }
 
@@ -94,7 +98,7 @@ class SpiralsStore extends ChangeNotifier {
   List<SongSection> get sections => _sections;
   List<PracticeSession> get sessions => _sessions;
 
-  // --- Persistent Studio Timer State ---
+  // --- Wall-Clock Persistent Studio Timer State ---
   String? _studioSectionId;
   String? get studioSectionId => _studioSectionId;
 
@@ -104,24 +108,95 @@ class SpiralsStore extends ChangeNotifier {
   int _countdownTargetSeconds = 15 * 60;
   int get countdownTargetSeconds => _countdownTargetSeconds;
 
-  int _elapsedSeconds = 0;
-  int get elapsedSeconds => _elapsedSeconds;
-
+  int _accumulatedSeconds = 0;
+  DateTime? _runStartedAt;
   bool _isTimerRunning = false;
   bool get isTimerRunning => _isTimerRunning;
 
   Timer? _ticker;
 
+  /// Always computes elapsed seconds from wall-clock timestamp so locking phone never loses time.
+  int get elapsedSeconds {
+    if (!_isTimerRunning || _runStartedAt == null) {
+      return _accumulatedSeconds;
+    }
+    final delta = DateTime.now().difference(_runStartedAt!).inSeconds;
+    final total = _accumulatedSeconds + (delta > 0 ? delta : 0);
+    if (_timerMode == TimerMode.countDown && total >= _countdownTargetSeconds) {
+      return _countdownTargetSeconds;
+    }
+    return total;
+  }
+
   int get displayTimerSeconds {
-    if (_timerMode == TimerMode.countUp) return _elapsedSeconds;
-    final left = _countdownTargetSeconds - _elapsedSeconds;
+    if (_timerMode == TimerMode.countUp) return elapsedSeconds;
+    final left = _countdownTargetSeconds - elapsedSeconds;
     return left > 0 ? left : 0;
   }
 
   bool get isCountdownComplete =>
       _timerMode == TimerMode.countDown &&
-      _elapsedSeconds >= _countdownTargetSeconds &&
-      _countdownTargetSeconds > 0;
+      _countdownTargetSeconds > 0 &&
+      elapsedSeconds >= _countdownTargetSeconds;
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _isTimerRunning) {
+      if (isCountdownComplete) {
+        pauseTimer();
+      } else {
+        notifyListeners();
+      }
+    }
+  }
+
+  void _restoreTimerState() {
+    final saved = loadPersistedTimerState();
+    if (saved == null) return;
+    _studioSectionId = saved['sectionId'] as String?;
+    _timerMode = TimerMode.fromId(saved['timerMode'] as String?);
+    _countdownTargetSeconds =
+        (saved['countdownTargetSeconds'] as num?)?.toInt() ?? 15 * 60;
+    _accumulatedSeconds =
+        (saved['accumulatedSeconds'] as num?)?.toInt() ?? 0;
+    final startedMs = (saved['runStartedAtMs'] as num?)?.toInt();
+    final wasRunning = saved['isRunning'] as bool? ?? false;
+
+    if (wasRunning && startedMs != null) {
+      _runStartedAt = DateTime.fromMillisecondsSinceEpoch(startedMs);
+      _isTimerRunning = true;
+      if (isCountdownComplete) {
+        _accumulatedSeconds = _countdownTargetSeconds;
+        _runStartedAt = null;
+        _isTimerRunning = false;
+        _persistTimerState();
+      } else {
+        _ensureTicker();
+      }
+    }
+  }
+
+  void _persistTimerState() {
+    savePersistedTimerState({
+      'sectionId': _studioSectionId,
+      'timerMode': _timerMode.id,
+      'countdownTargetSeconds': _countdownTargetSeconds,
+      'accumulatedSeconds': _accumulatedSeconds,
+      'runStartedAtMs': _runStartedAt?.millisecondsSinceEpoch,
+      'isRunning': _isTimerRunning,
+    });
+  }
+
+  void _ensureTicker() {
+    _ticker?.cancel();
+    _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (isCountdownComplete) {
+        pauseTimer();
+      } else {
+        notifyListeners();
+      }
+    });
+  }
 
   void _onAuthChanged(User? user) {
     _user = user;
@@ -198,6 +273,11 @@ class SpiralsStore extends ChangeNotifier {
 
   // --- Computed Domain Queries ---
 
+  /// Queued sections not yet started learning.
+  List<SongSection> get catalogedSections =>
+      _sections.where((s) => s.status == SectionStatus.cataloged).toList();
+
+  /// Active learning sections ordered by user priority.
   List<SongSection> get learningQueue {
     final active = _sections
         .where((s) => s.status == SectionStatus.learning)
@@ -211,6 +291,16 @@ class SpiralsStore extends ChangeNotifier {
 
   List<SongSection> get repertoireSections =>
       _sections.where((s) => s.status == SectionStatus.completed).toList();
+
+  /// Only genres previously entered & saved by the user.
+  List<String> get savedGenres {
+    final set = <String>{};
+    for (final s in _songs) {
+      final g = s.genre.trim();
+      if (g.isNotEmpty) set.add(g);
+    }
+    return set.toList()..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+  }
 
   Song? songById(String id) {
     for (final s in _songs) {
@@ -291,20 +381,25 @@ class SpiralsStore extends ChangeNotifier {
     if (_studioSectionId == sectionId) return;
     resetTimer();
     _studioSectionId = sectionId;
+    _persistTimerState();
     notifyListeners();
   }
 
   void setTimerMode(TimerMode mode) {
     if (_isTimerRunning) return;
     _timerMode = mode;
-    _elapsedSeconds = 0;
+    _accumulatedSeconds = 0;
+    _runStartedAt = null;
+    _persistTimerState();
     notifyListeners();
   }
 
-  void setCountdownMinutes(int minutes) {
+  void setCountdownSeconds(int seconds) {
     if (_isTimerRunning) return;
-    _countdownTargetSeconds = minutes.clamp(1, 180) * 60;
-    _elapsedSeconds = 0;
+    _countdownTargetSeconds = seconds.clamp(10, 360 * 60);
+    _accumulatedSeconds = 0;
+    _runStartedAt = null;
+    _persistTimerState();
     notifyListeners();
   }
 
@@ -318,31 +413,36 @@ class SpiralsStore extends ChangeNotifier {
 
   void startTimer() {
     if (_isTimerRunning) return;
+    if (_timerMode == TimerMode.countDown &&
+        _accumulatedSeconds >= _countdownTargetSeconds) {
+      _accumulatedSeconds = 0;
+    }
+    _runStartedAt = DateTime.now();
     _isTimerRunning = true;
-    _ticker?.cancel();
-    _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
-      _elapsedSeconds += 1;
-      if (isCountdownComplete) {
-        pauseTimer();
-      } else {
-        notifyListeners();
-      }
-    });
+    _ensureTicker();
+    _persistTimerState();
     notifyListeners();
   }
 
   void pauseTimer() {
+    if (_isTimerRunning && _runStartedAt != null) {
+      _accumulatedSeconds = elapsedSeconds;
+    }
     _isTimerRunning = false;
+    _runStartedAt = null;
     _ticker?.cancel();
     _ticker = null;
+    _persistTimerState();
     notifyListeners();
   }
 
   void resetTimer() {
     _isTimerRunning = false;
+    _runStartedAt = null;
+    _accumulatedSeconds = 0;
     _ticker?.cancel();
     _ticker = null;
-    _elapsedSeconds = 0;
+    _persistTimerState();
     notifyListeners();
   }
 
@@ -369,13 +469,12 @@ class SpiralsStore extends ChangeNotifier {
     required String bandName,
     required String genre,
     required String tuning,
-    int capo = 0,
     required int originalBpm,
     required String timeSignature,
     required String musicalKey,
     required int durationSeconds,
     required List<LineupDraft> lineupDrafts,
-    List<SectionDraft> initialSections = const [],
+    List<SectionDraft> sectionDrafts = const [],
     ReferenceLinks links = const ReferenceLinks(),
     String? notes,
   }) async {
@@ -420,12 +519,12 @@ class SpiralsStore extends ChangeNotifier {
       title: title.trim(),
       bandId: band.id,
       bandName: band.name,
-      genre: genre.trim().isEmpty ? 'Metal' : genre.trim(),
+      genre: genre.trim(),
       tuning: tuning.trim().isEmpty ? 'E Std' : tuning.trim(),
-      capo: capo,
+      capo: 0,
       originalBpm: originalBpm,
       timeSignature: timeSignature.trim().isEmpty ? '4/4' : timeSignature.trim(),
-      musicalKey: musicalKey.trim().isEmpty ? 'Em' : musicalKey.trim(),
+      musicalKey: musicalKey.trim().isEmpty ? 'Am' : musicalKey.trim(),
       durationSeconds: durationSeconds,
       lineup: resolvedLineup,
       links: links,
@@ -436,10 +535,10 @@ class SpiralsStore extends ChangeNotifier {
 
     await _repo.saveSong(uid, song);
 
-    if (existing == null && initialSections.isNotEmpty) {
+    if (sectionDrafts.isNotEmpty) {
       var nextOrder = learningQueue.length;
-      final toCreate = <SongSection>[];
-      for (final sec in initialSections) {
+      final toSave = <SongSection>[];
+      for (final sec in sectionDrafts) {
         final matchedPlayer = resolvedLineup.firstWhere(
           (l) =>
               sec.playerName != null &&
@@ -452,35 +551,57 @@ class SpiralsStore extends ChangeNotifier {
                   role: sec.role,
                 ),
         );
-        final startBpm = sec.markForLearning
-            ? (sec.startingBpm ?? (originalBpm * 0.65).round())
-            : null;
-        toCreate.add(
-          SongSection(
-            id: _uuid.v4(),
-            songId: songId,
-            title: sec.title.trim(),
-            isFullSong: sec.isFullSong,
-            playerId:
-                matchedPlayer.playerId.isEmpty ? null : matchedPlayer.playerId,
-            playerName: matchedPlayer.playerName.isEmpty
-                ? null
-                : matchedPlayer.playerName,
-            role: sec.role,
-            customRole: sec.customRole,
-            status: sec.markForLearning
-                ? SectionStatus.learning
-                : SectionStatus.cataloged,
-            queueOrder: sec.markForLearning ? nextOrder++ : 999,
-            startingBpm: startBpm,
-            currentBpm: startBpm,
-            milestones: sec.milestones,
-            createdAt: now,
-            updatedAt: now,
-          ),
-        );
+
+        final existingSec = sec.id != null ? sectionById(sec.id) : null;
+        if (existingSec != null) {
+          final startBpm = sec.startingBpm ?? existingSec.startingBpm;
+          toSave.add(
+            existingSec.copyWith(
+              title: sec.title.trim(),
+              isFullSong: sec.isFullSong,
+              playerId:
+                  matchedPlayer.playerId.isEmpty ? null : matchedPlayer.playerId,
+              playerName: matchedPlayer.playerName.isEmpty
+                  ? null
+                  : matchedPlayer.playerName,
+              role: sec.role,
+              customRole: sec.customRole,
+              startingBpm: startBpm,
+              milestones: sec.milestones,
+              updatedAt: now,
+            ),
+          );
+        } else {
+          final startBpm = sec.markForLearning
+              ? (sec.startingBpm ?? (originalBpm * 0.65).round())
+              : sec.startingBpm;
+          toSave.add(
+            SongSection(
+              id: _uuid.v4(),
+              songId: songId,
+              title: sec.title.trim(),
+              isFullSong: sec.isFullSong,
+              playerId:
+                  matchedPlayer.playerId.isEmpty ? null : matchedPlayer.playerId,
+              playerName: matchedPlayer.playerName.isEmpty
+                  ? null
+                  : matchedPlayer.playerName,
+              role: sec.role,
+              customRole: sec.customRole,
+              status: sec.markForLearning
+                  ? SectionStatus.learning
+                  : SectionStatus.cataloged,
+              queueOrder: sec.markForLearning ? nextOrder++ : 999,
+              startingBpm: startBpm,
+              currentBpm: sec.markForLearning ? startBpm : null,
+              milestones: sec.milestones,
+              createdAt: now,
+              updatedAt: now,
+            ),
+          );
+        }
       }
-      await _repo.saveSectionsBatch(uid, toCreate);
+      await _repo.saveSectionsBatch(uid, toSave);
     }
 
     return song;
@@ -502,7 +623,7 @@ class SpiralsStore extends ChangeNotifier {
     final now = DateTime.now();
     final start = startLearning
         ? (startingBpm ?? (song.originalBpm * 0.65).round())
-        : null;
+        : startingBpm;
 
     final section = SongSection(
       id: _uuid.v4(),
@@ -516,7 +637,7 @@ class SpiralsStore extends ChangeNotifier {
       status: startLearning ? SectionStatus.learning : SectionStatus.cataloged,
       queueOrder: startLearning ? learningQueue.length : 999,
       startingBpm: start,
-      currentBpm: start,
+      currentBpm: startLearning ? start : null,
       milestones: milestones,
       createdAt: now,
       updatedAt: now,
@@ -562,6 +683,18 @@ class SpiralsStore extends ChangeNotifier {
     await _repo.saveSection(uid, updated);
   }
 
+  Future<void> updateCurrentBpm({
+    required SongSection section,
+    required int currentBpm,
+  }) async {
+    final uid = _user!.uid;
+    final updated = section.copyWith(
+      currentBpm: currentBpm,
+      updatedAt: DateTime.now(),
+    );
+    await _repo.saveSection(uid, updated);
+  }
+
   Future<void> updateSectionTempos({
     required SongSection section,
     required int startingBpm,
@@ -592,7 +725,6 @@ class SpiralsStore extends ChangeNotifier {
         updated.add(list[i].copyWith(queueOrder: i, updatedAt: now));
       }
     }
-    // Optimistically update local order for smooth drag animation.
     _sections = [
       for (final s in _sections)
         updated.firstWhere((u) => u.id == s.id, orElse: () => s),
@@ -698,6 +830,7 @@ class SpiralsStore extends ChangeNotifier {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _ticker?.cancel();
     _authSub?.cancel();
     _cancelDataStreams();

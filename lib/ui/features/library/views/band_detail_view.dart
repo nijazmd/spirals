@@ -108,7 +108,7 @@ class BandDetailView extends StatelessWidget {
                                         ),
                                         MetaGlyph(
                                           icon: CupertinoIcons.tuningfork,
-                                          value: song.tuningLabel,
+                                          value: song.tuning,
                                         ),
                                         MetaGlyph(
                                           icon: CupertinoIcons.layers,

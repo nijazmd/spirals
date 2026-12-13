@@ -1,5 +1,6 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -10,7 +11,6 @@ import '../../../core/state/spirals_store.dart';
 import '../../../core/theme/spirals_theme.dart';
 import '../../../core/widgets/glass_components.dart';
 import '../../queue/widgets/section_action_sheet.dart';
-import '../widgets/song_editor_sheet.dart';
 
 class SongDetailView extends StatelessWidget {
   const SongDetailView({
@@ -122,10 +122,8 @@ class SongDetailView extends StatelessWidget {
                                   HairlineIconButton(
                                     icon: CupertinoIcons.pencil,
                                     tooltip: 'Edit',
-                                    onTap: () => showSongEditorSheet(
-                                      context: context,
-                                      store: store,
-                                      existing: song,
+                                    onTap: () => context.push(
+                                      '/library/edit-song/${song.id}',
                                     ),
                                   ),
                                   const SizedBox(width: 8),
@@ -153,71 +151,99 @@ class SongDetailView extends StatelessWidget {
                             style: Theme.of(context)
                                 .textTheme
                                 .headlineMedium
-                                ?.copyWith(fontSize: 26),
+                                ?.copyWith(fontSize: 28),
                           ),
-                          const SizedBox(height: 12),
+                          const SizedBox(height: 16),
+                          // Structured 3x2 Spec Grid
                           GlassCard(
-                            radius: 18,
-                            padding: const EdgeInsets.all(14),
+                            radius: 20,
+                            padding: const EdgeInsets.all(16),
                             child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Wrap(
-                                  spacing: 14,
-                                  runSpacing: 8,
+                                Row(
                                   children: [
-                                    MetaGlyph(
-                                      icon: CupertinoIcons.tag,
-                                      value: song.genre,
-                                      color: SpiralsColors.accentSoft,
+                                    Expanded(
+                                      child: _SpecCell(
+                                        label: 'GENRE',
+                                        icon: CupertinoIcons.tag,
+                                        value: song.genre.isEmpty
+                                            ? '—'
+                                            : song.genre,
+                                        valueColor: SpiralsColors.accentSoft,
+                                      ),
                                     ),
-                                    MetaGlyph(
-                                      icon: CupertinoIcons.metronome,
-                                      value: '${song.originalBpm} BPM',
+                                    Expanded(
+                                      child: _SpecCell(
+                                        label: 'TEMPO',
+                                        icon: CupertinoIcons.metronome,
+                                        value: '${song.originalBpm} BPM',
+                                      ),
                                     ),
-                                    MetaGlyph(
-                                      icon: CupertinoIcons.tuningfork,
-                                      value: song.tuningLabel,
-                                    ),
-                                    MetaGlyph(
-                                      icon: CupertinoIcons.time,
-                                      value: song.timeSignature,
-                                    ),
-                                    MetaGlyph(
-                                      icon: CupertinoIcons.music_note,
-                                      value: song.musicalKey,
-                                    ),
-                                    MetaGlyph(
-                                      icon: CupertinoIcons.hourglass,
-                                      value: song.formattedDuration,
+                                    Expanded(
+                                      child: _SpecCell(
+                                        label: 'TUNING',
+                                        icon: CupertinoIcons.tuningfork,
+                                        value: song.tuning,
+                                      ),
                                     ),
                                   ],
                                 ),
-                                const SizedBox(height: 12),
+                                const SizedBox(height: 14),
                                 const Divider(
                                   color: SpiralsColors.hairline,
                                   height: 1,
                                 ),
-                                const SizedBox(height: 10),
+                                const SizedBox(height: 14),
                                 Row(
                                   children: [
-                                    MetaGlyph(
-                                      icon: CupertinoIcons.flame,
-                                      value:
-                                          'Learn ${formatCompactDuration(learnTotal)}',
-                                      color: SpiralsColors.accent,
+                                    Expanded(
+                                      child: _SpecCell(
+                                        label: 'METER',
+                                        icon: CupertinoIcons.time,
+                                        value: song.timeSignature,
+                                      ),
                                     ),
-                                    const SizedBox(width: 16),
-                                    MetaGlyph(
-                                      icon: CupertinoIcons.check_mark_circled,
-                                      value:
-                                          'Practice ${formatCompactDuration(practiceTotal)}',
-                                      color: SpiralsColors.sage,
+                                    Expanded(
+                                      child: _SpecCell(
+                                        label: 'KEY',
+                                        icon: CupertinoIcons.music_note,
+                                        value: song.musicalKey,
+                                      ),
+                                    ),
+                                    Expanded(
+                                      child: _SpecCell(
+                                        label: 'LENGTH',
+                                        icon: CupertinoIcons.hourglass,
+                                        value: song.formattedDuration,
+                                      ),
                                     ),
                                   ],
                                 ),
                               ],
                             ),
+                          ),
+                          const SizedBox(height: 12),
+                          // Two distinct Stat Cards for Learning Time & Practice Time
+                          Row(
+                            children: [
+                              Expanded(
+                                child: _TimeStatCard(
+                                  label: 'LEARNING TIME',
+                                  value: formatCompactDuration(learnTotal),
+                                  icon: CupertinoIcons.flame,
+                                  accent: SpiralsColors.accent,
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: _TimeStatCard(
+                                  label: 'PRACTICE TIME',
+                                  value: formatCompactDuration(practiceTotal),
+                                  icon: CupertinoIcons.check_mark_circled,
+                                  accent: SpiralsColors.sage,
+                                ),
+                              ),
+                            ],
                           ),
                         ],
                       ),
@@ -226,7 +252,7 @@ class SongDetailView extends StatelessWidget {
                 ),
                 if (song.lineup.isNotEmpty)
                   SliverPadding(
-                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+                    padding: const EdgeInsets.fromLTRB(20, 10, 20, 8),
                     sliver: SliverToBoxAdapter(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -313,6 +339,7 @@ class SongDetailView extends StatelessWidget {
                     child: EyebrowLabel(
                       'Sections',
                       trailing: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
                         onTap: () => _showAddSectionSheet(context, song),
                         child: const Row(
                           mainAxisSize: MainAxisSize.min,
@@ -394,7 +421,7 @@ class SongDetailView extends StatelessWidget {
                     ),
                   ),
                 ],
-                const SliverToBoxAdapter(child: SizedBox(height: 110)),
+                const SliverToBoxAdapter(child: SizedBox(height: 90)),
               ],
             ),
           ),
@@ -497,7 +524,7 @@ class SongDetailView extends StatelessWidget {
               Row(
                 children: [
                   TintedChip(
-                    label: startLearning ? 'Queue Now' : 'Catalog Only',
+                    label: startLearning ? 'Learn Now' : 'Queue Only',
                     icon: startLearning
                         ? CupertinoIcons.flame
                         : CupertinoIcons.tray,
@@ -514,6 +541,9 @@ class SongDetailView extends StatelessWidget {
                       child: TextField(
                         controller: startBpmCtrl,
                         keyboardType: TextInputType.number,
+                        inputFormatters: [
+                          FilteringTextInputFormatter.digitsOnly,
+                        ],
                         decoration: const InputDecoration(
                           hintText: 'Start BPM',
                         ),
@@ -560,6 +590,106 @@ class SongDetailView extends StatelessWidget {
   }
 }
 
+class _SpecCell extends StatelessWidget {
+  const _SpecCell({
+    required this.label,
+    required this.icon,
+    required this.value,
+    this.valueColor,
+  });
+
+  final String label;
+  final IconData icon;
+  final String value;
+  final Color? valueColor;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Icon(icon, size: 11, color: SpiralsColors.textMuted),
+            const SizedBox(width: 4),
+            Text(
+              label,
+              style: const TextStyle(
+                fontSize: 9,
+                letterSpacing: 1.4,
+                color: SpiralsColors.textMuted,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 5),
+        Text(
+          value,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 13.5,
+            fontWeight: FontWeight.w500,
+            color: valueColor ?? SpiralsColors.textPrimary,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _TimeStatCard extends StatelessWidget {
+  const _TimeStatCard({
+    required this.label,
+    required this.value,
+    required this.icon,
+    required this.accent,
+  });
+
+  final String label;
+  final String value;
+  final IconData icon;
+  final Color accent;
+
+  @override
+  Widget build(BuildContext context) {
+    return GlassCard(
+      radius: 18,
+      padding: const EdgeInsets.all(14),
+      borderColor: accent.withValues(alpha: 0.28),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 9,
+                  letterSpacing: 1.4,
+                  fontWeight: FontWeight.w500,
+                  color: accent,
+                ),
+              ),
+              Icon(icon, size: 14, color: accent),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            value,
+            style: SpiralsTheme.monoMetric(
+              size: 22,
+              weight: FontWeight.w400,
+              color: SpiralsColors.textPrimary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _SectionRowCard extends StatelessWidget {
   const _SectionRowCard({
     required this.section,
@@ -573,7 +703,8 @@ class _SectionRowCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cur = section.currentBpm ?? song.originalBpm;
+    final start = section.startingBpm ?? (song.originalBpm * 0.65).round();
+    final cur = section.currentBpm ?? start;
 
     return GlassCard(
       radius: 18,
@@ -584,77 +715,95 @@ class _SectionRowCard extends StatelessWidget {
         section: section,
         song: song,
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          HairlineProgressRing(
-            progress: section.status == SectionStatus.cataloged
-                ? 0
-                : section.progressRatio(song.originalBpm),
-            size: 42,
-            color: section.status.tint,
-            child: Text(
-              section.status == SectionStatus.cataloged ? '—' : '$cur',
-              style: SpiralsTheme.monoMetric(size: 11),
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  section.title,
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    TintedChip(
-                      label: section.playerName ?? section.displayRole,
-                      icon: section.role.icon,
-                      tint: section.role.tint,
-                      compact: true,
+                    Text(
+                      section.title,
+                      style: Theme.of(context).textTheme.titleMedium,
                     ),
-                    TintedChip(
-                      label: section.status.label,
-                      tint: section.status.tint,
-                      compact: true,
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        TintedChip(
+                          label: section.playerName ?? section.displayRole,
+                          icon: section.role.icon,
+                          tint: section.role.tint,
+                          compact: true,
+                        ),
+                        TintedChip(
+                          label: section.status.label,
+                          tint: section.status.tint,
+                          compact: true,
+                        ),
+                        if (section.totalSeconds > 0)
+                          TintedChip(
+                            label: formatCompactDuration(section.totalSeconds),
+                            icon: CupertinoIcons.clock,
+                            tint: SpiralsColors.textSecondary,
+                            compact: true,
+                          ),
+                      ],
                     ),
-                    if (section.totalSeconds > 0)
-                      TintedChip(
-                        label: formatCompactDuration(section.totalSeconds),
-                        icon: CupertinoIcons.clock,
-                        tint: SpiralsColors.textSecondary,
-                        compact: true,
-                      ),
                   ],
                 ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          if (section.status == SectionStatus.cataloged)
-            HairlineIconButton(
-              icon: CupertinoIcons.flame,
-              tint: SpiralsColors.accent,
-              tooltip: 'Queue',
-              onTap: () => store.setSectionStatus(
-                section,
-                SectionStatus.learning,
               ),
-            )
-          else
-            HairlineIconButton(
-              icon: CupertinoIcons.play_fill,
-              tint: section.status.tint,
-              tooltip: 'Studio',
-              onTap: () {
-                store.selectStudioSection(section.id);
-                context.go('/studio');
-              },
+              const SizedBox(width: 8),
+              if (section.status == SectionStatus.cataloged)
+                HairlineIconButton(
+                  icon: CupertinoIcons.flame,
+                  tint: SpiralsColors.accent,
+                  tooltip: 'Start Learning',
+                  onTap: () => store.setSectionStatus(
+                    section,
+                    SectionStatus.learning,
+                  ),
+                )
+              else
+                HairlineIconButton(
+                  icon: CupertinoIcons.play_fill,
+                  tint: section.status.tint,
+                  tooltip: 'Studio',
+                  onTap: () {
+                    store.selectStudioSection(section.id);
+                    context.go('/studio');
+                  },
+                ),
+            ],
+          ),
+          if (section.status != SectionStatus.cataloged) ...[
+            const SizedBox(height: 12),
+            TempoLinearBar(
+              startBpm: start,
+              currentBpm: cur,
+              originalBpm: song.originalBpm,
+              milestones: section.milestones,
+              color: section.status.tint,
+              onTapCurrent: section.status == SectionStatus.completed
+                  ? null
+                  : () async {
+                      final next = await showTempoInputDialog(
+                        context: context,
+                        initialBpm: cur,
+                        maxBpm: song.originalBpm,
+                      );
+                      if (next != null) {
+                        await store.updateCurrentBpm(
+                          section: section,
+                          currentBpm: next,
+                        );
+                      }
+                    },
             ),
+          ],
         ],
       ),
     );
